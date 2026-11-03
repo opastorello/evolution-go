@@ -404,6 +404,15 @@ func (w whatsmeowService) StartClient(cd *ClientData) {
 		}
 	}
 
+	// O login (ClientPayload) usa store.GetWAVersion(), não DeviceProps. Sem
+	// isto o cliente conectava sempre com a versão embutida no whatsmeow e,
+	// quando o WhatsApp a aposentou, toda conexão passou a falhar com
+	// "Client outdated (405)".
+	if version.Major > 0 && version.Minor > 0 && version.Patch > 0 {
+		store.SetWAVersion(store.WAVersionContainer{uint32(version.Major), uint32(version.Minor), uint32(version.Patch)})
+		w.loggerWrapper.GetLogger(cd.Instance.Id).LogInfo("[%s] Login version set to %s", cd.Instance.Id, store.GetWAVersion().String())
+	}
+
 	// 🔒 FIX: Sempre criar logger, mesmo que WaDebug esteja vazio
 	// Usar "INFO" como nível mínimo para garantir que logs importantes apareçam
 	minLevel := w.config.WaDebug
@@ -2011,6 +2020,22 @@ func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 		if err != nil {
 			mycli.loggerWrapper.GetLogger(mycli.userID).LogError("[%s] Error updating instance: %s", mycli.Instance.Id, err)
 		}
+	case *events.ClientOutdated:
+		// O WhatsApp recusou a versão do cliente (405). Força buscar a versão
+		// atual na próxima conexão e reconecta — no máximo 1x a cada 10 min,
+		// para não entrar em laço se a versão da web também for recusada.
+		mycli.loggerWrapper.GetLogger(mycli.userID).LogError("[%s] WhatsApp rejected client version %s (405 outdated)", mycli.userID, store.GetWAVersion().String())
+		invalidateWebVersionCache()
+		if mycli.clientPointer[mycli.userID] == mycli.WAClient && allowOutdatedReconnect(mycli.userID) {
+			go func(instanceID string) {
+				time.Sleep(5 * time.Second)
+				mycli.loggerWrapper.GetLogger(instanceID).LogInfo("[%s] Reconnecting with refreshed WhatsApp version", instanceID)
+				if err := mycli.service.ReconnectClient(instanceID); err != nil {
+					mycli.loggerWrapper.GetLogger(instanceID).LogError("[%s] Reconnect after outdated failed: %v", instanceID, err)
+				}
+			}(mycli.userID)
+		}
+		return
 	case *events.Disconnected:
 		// Cliente órfão caiu: ignora (não derruba nem reinicia o cliente atual).
 		if mycli.clientPointer[mycli.userID] != mycli.WAClient {
@@ -2659,6 +2684,22 @@ var (
 	cachedWebVersionMu sync.Mutex
 	webVersionCacheTTL = 1 * time.Hour
 )
+
+func invalidateWebVersionCache() {
+	cachedWebVersionMu.Lock()
+	defer cachedWebVersionMu.Unlock()
+	cachedWebVersionAt = time.Time{}
+}
+
+var outdatedReconnectAt sync.Map
+
+func allowOutdatedReconnect(instanceID string) bool {
+	if v, ok := outdatedReconnectAt.Load(instanceID); ok && time.Since(v.(time.Time)) < 10*time.Minute {
+		return false
+	}
+	outdatedReconnectAt.Store(instanceID, time.Now())
+	return true
+}
 
 func fetchWhatsAppWebVersion() (*clientVersion, error) {
 	cachedWebVersionMu.Lock()

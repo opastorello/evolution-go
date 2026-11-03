@@ -442,8 +442,17 @@ func (i instances) GetQr(instance *instance_model.Instance) (*QrcodeStruct, erro
 	logger := i.loggerWrapper.GetLogger(instance.Id)
 	client := i.clientPointer[instance.Id]
 
+	// Reconexão em andamento (ReconnectClient tira o ponteiro por ~2s antes de
+	// subir o cliente novo): esperar em vez de iniciar um segundo cliente.
+	if client == nil && recentlyRestarted(instance.Id) {
+		logger.LogInfo("[%s] Client restart in progress, waiting before reading QR", instance.Id)
+		time.Sleep(3 * time.Second)
+		client = i.clientPointer[instance.Id]
+	}
+
 	// Se não há cliente ou o cliente está logado, precisamos iniciar um novo cliente
 	if client == nil || client.IsLoggedIn() {
+		markRestarted(instance.Id)
 		if client != nil && client.IsLoggedIn() {
 			logger.LogInfo("[%s] Client is logged in, starting new instance for QR code", instance.Id)
 		} else {
