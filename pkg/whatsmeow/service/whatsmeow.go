@@ -2487,7 +2487,7 @@ func (w whatsmeowService) ConnectOnStartup(clientName string) {
 		}
 	}
 
-	w.loggerWrapper.GetLogger(clientName).LogInfo("[%s] Found %d connected instances", clientName, len(instances))
+	w.loggerWrapper.GetLogger(clientName).LogInfo("[%s] Found %d instances to start (connected or paired)", clientName, len(instances))
 
 	for _, instance := range instances {
 		w.loggerWrapper.GetLogger(clientName).LogInfo("[%s] Starting client for user '%s'", clientName, instance.Id)

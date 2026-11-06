@@ -118,7 +118,10 @@ func (i *instanceRepository) UpdateJid(userId string, jid string) error {
 
 func (i *instanceRepository) GetAllConnectedInstances() ([]*instance_model.Instance, error) {
 	var instances []*instance_model.Instance
-	err := i.db.Where("connected = ?", true).Find(&instances).Error
+	// Inclui instâncias com sessão pareada (jid) mesmo marcadas como
+	// desconectadas: depois de uma queda o flag fica false e um restart do
+	// serviço nunca trazia a instância de volta sozinho.
+	err := i.db.Where("connected = ? OR (jid IS NOT NULL AND jid <> '')", true).Find(&instances).Error
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +131,7 @@ func (i *instanceRepository) GetAllConnectedInstances() ([]*instance_model.Insta
 
 func (i *instanceRepository) GetAllConnectedInstancesByClientName(clientName string) ([]*instance_model.Instance, error) {
 	var instances []*instance_model.Instance
-	err := i.db.Where("connected = ? AND client_name = ?", true, clientName).Find(&instances).Error
+	err := i.db.Where("(connected = ? OR (jid IS NOT NULL AND jid <> '')) AND client_name = ?", true, clientName).Find(&instances).Error
 	if err != nil {
 		return nil, err
 	}
