@@ -292,6 +292,10 @@ Eventos serão enviados via POST com payload JSON:
 
 ---
 
+### WEBHOOK_SIGNING_SECRET
+
+Opcional. Quando definido, todo webhook leva `X-Evolution-Signature` (HMAC-SHA256 do corpo, em hex), `X-Evolution-Timestamp` (Unix, segundos) e `X-Evolution-Nonce` (novo a cada tentativa).
+
 ## RabbitMQ (AMQP)
 
 Sistema de filas para processamento assíncrono de eventos.

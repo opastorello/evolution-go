@@ -2,10 +2,15 @@ package webhook_producer
 
 import (
 	"bytes"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,15 +20,18 @@ import (
 
 type webhookProducer struct {
 	url           string
+	signingSecret string
 	loggerWrapper *logger_wrapper.LoggerManager
 }
 
 func NewWebhookProducer(
 	url string,
+	signingSecret string,
 	loggerWrapper *logger_wrapper.LoggerManager,
 ) producer_interfaces.Producer {
 	return &webhookProducer{
 		url:           url,
+		signingSecret: signingSecret,
 		loggerWrapper: loggerWrapper,
 	}
 }
@@ -71,6 +79,9 @@ func (p *webhookProducer) sendWebhook(url string, body []byte, userID string) (e
 	}
 
 	req.Header.Set("Content-Type", "application/json")
+	if err := p.sign(req, body); err != nil {
+		return err, nil, 0
+	}
 
 	client := &http.Client{}
 	resp, err := client.Do(req)
@@ -89,6 +100,26 @@ func (p *webhookProducer) sendWebhook(url string, body []byte, userID string) (e
 	}
 
 	return nil, responseBody, resp.StatusCode
+}
+
+// sign adiciona a assinatura HMAC-SHA256 do corpo quando WEBHOOK_SIGNING_SECRET
+// está definido. Timestamp e nonce são novos a cada tentativa: o receptor recusa
+// nonce repetido, então reaproveitá-los faria todo reenvio falhar.
+func (p *webhookProducer) sign(req *http.Request, body []byte) error {
+	if p.signingSecret == "" {
+		return nil
+	}
+	nonce := make([]byte, 16)
+	if _, err := rand.Read(nonce); err != nil {
+		return fmt.Errorf("erro ao gerar nonce do webhook: %v", err)
+	}
+	mac := hmac.New(sha256.New, []byte(p.signingSecret))
+	mac.Write(body)
+
+	req.Header.Set("X-Evolution-Signature", hex.EncodeToString(mac.Sum(nil)))
+	req.Header.Set("X-Evolution-Timestamp", strconv.FormatInt(time.Now().Unix(), 10))
+	req.Header.Set("X-Evolution-Nonce", hex.EncodeToString(nonce))
+	return nil
 }
 
 // CreateGlobalQueues não faz nada para webhook producer

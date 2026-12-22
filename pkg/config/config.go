@@ -34,6 +34,7 @@ type Config struct {
 	AmqpUrl              string
 	AmqpGlobalEnabled    bool
 	WebhookUrl           string
+	WebhookSigningSecret string
 	ClientName           string
 	ApiAudioConverter    string
 	ApiAudioConverterKey string
@@ -355,6 +356,7 @@ func Load() *Config {
 		AmqpUrl:              amqpUrl,
 		AmqpGlobalEnabled:    amqpGlobalEnabled == "true",
 		WebhookUrl:           webhookUrl,
+		WebhookSigningSecret: os.Getenv(config_env.WEBHOOK_SIGNING_SECRET),
 		ClientName:           clientName,
 		ApiAudioConverter:    apiAudioConverter,
 		ApiAudioConverterKey: apiAudioConverterKey,
